@@ -297,7 +297,7 @@ std::vector<TrackInfo> SubsonicClient::GetAlbumTracks(const std::wstring& albumI
             (response.error.empty() ? L"" : L". " + response.error));
         return {};
     }
-    auto tracks = ParseTrackArray(response.body, "song");
+    auto tracks = ParseAlbumTracks(response.body);
     LogInfo(L"getAlbum parsed tracks: " + std::to_wstring(tracks.size()) +
         L", AlbumId=" + albumId);
     return tracks;

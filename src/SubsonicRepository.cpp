@@ -1117,7 +1117,7 @@ void SubsonicRepository::RememberArtistAlbums(const std::wstring& artistId, cons
 }
 
 std::optional<TrackInfo> SubsonicRepository::FindTrackMetadata(const std::wstring& id) const {
-    LoadMetadataCache();
+    // The constructor and SetServices load the active index before playlist lookups.
     std::lock_guard lock(tracksMutex_);
     const auto it = tracks_.find(id);
     return it != tracks_.end() ? std::optional<TrackInfo>(it->second) : std::nullopt;
@@ -1311,11 +1311,17 @@ void SubsonicRepository::SaveMetadataCacheLocked() const {
     }
 }
 
-bool SubsonicRepository::RememberTrackLocked(const TrackInfo& track) const {
+bool SubsonicRepository::RememberTrackLocked(TrackInfo track) const {
     if (track.id.empty()) {
         return false;
     }
     const auto it = tracks_.find(track.id);
+    // Search and playlist responses can omit tags supplied by getAlbum.
+    if (it != tracks_.end() && !track.albumId.empty() && track.albumId == it->second.albumId) {
+        if (track.albumArtist.empty()) track.albumArtist = it->second.albumArtist;
+        if (track.trackNumber <= 0) track.trackNumber = it->second.trackNumber;
+        if (track.discNumber <= 0) track.discNumber = it->second.discNumber;
+    }
     if (it != tracks_.end() &&
         it->second.title == track.title &&
         it->second.artist == track.artist &&
@@ -1336,7 +1342,7 @@ bool SubsonicRepository::RememberTrackLocked(const TrackInfo& track) const {
         it->second.starred == track.starred) {
         return false;
     }
-    tracks_[track.id] = track;
+    tracks_.insert_or_assign(track.id, std::move(track));
     return true;
 }
 

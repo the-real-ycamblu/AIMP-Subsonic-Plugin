@@ -20,6 +20,7 @@ const wchar_t* kFieldAlbumArtist = L"AlbumArtist";
 const wchar_t* kFieldGenre = L"Genre";
 const wchar_t* kFieldYear = L"Year";
 const wchar_t* kFieldTrackNumber = L"TrackNumber";
+const wchar_t* kFieldDiskNumber = L"DiskNumber";
 const wchar_t* kFieldRating = L"Rating";
 const wchar_t* kFieldUserMark = L"UserMark";
 const wchar_t* kFieldNode = L"SubsonicNode";
@@ -474,6 +475,7 @@ struct SubsonicMusicLibraryStorage::LibraryRow {
     int durationSeconds{0};
     int year{0};
     int trackNumber{0};
+    int discNumber{0};
     int rating{0};
     long long size{0};
 };
@@ -522,9 +524,6 @@ public:
         const auto field = FieldName(FieldIndex);
         if (EqualsIgnoreCase(field, kFieldYear)) {
             return row->year;
-        }
-        if (EqualsIgnoreCase(field, kFieldTrackNumber)) {
-            return row->trackNumber;
         }
         if (EqualsIgnoreCase(field, kFieldRating) || EqualsIgnoreCase(field, kFieldUserMark) ||
             EqualsIgnoreCase(field, AIMPML_RESERVED_FIELD_USERMARK)) {
@@ -613,6 +612,9 @@ private:
         }
         if (EqualsIgnoreCase(field, kFieldTrackNumber)) {
             return IntToStringOrEmpty(row.trackNumber);
+        }
+        if (EqualsIgnoreCase(field, kFieldDiskNumber)) {
+            return IntToStringOrEmpty(row.discNumber);
         }
         if (EqualsIgnoreCase(field, kFieldRating) || EqualsIgnoreCase(field, kFieldUserMark)) {
             return IntToStringOrEmpty(row.rating);
@@ -890,10 +892,11 @@ HRESULT WINAPI SubsonicMusicLibraryStorage::GetFields(int Schema, IAIMPObjectLis
             { kFieldTitle, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING },
             { kFieldArtist, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING },
             { kFieldAlbum, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING },
-            { kFieldAlbumArtist, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING },
+            { kFieldAlbumArtist, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING | AIMPML_FIELDFLAG_REQUIRED },
             { kFieldGenre, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_FILTERING },
             { kFieldYear, AIMPML_FIELDTYPE_INT32, AIMPML_FIELDFLAG_FILTERING },
-            { kFieldTrackNumber, AIMPML_FIELDTYPE_INT32, 0 },
+            { kFieldTrackNumber, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_REQUIRED },
+            { kFieldDiskNumber, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_REQUIRED },
             { kFieldRating, AIMPML_FIELDTYPE_INT32, 0 },
             { kFieldUserMark, AIMPML_FIELDTYPE_INT32, 0 },
             { kFieldSongId, AIMPML_FIELDTYPE_STRING, AIMPML_FIELDFLAG_INTERNAL | AIMPML_FIELDFLAG_FILTERING },
@@ -1446,6 +1449,7 @@ std::vector<SubsonicMusicLibraryStorage::LibraryRow> SubsonicMusicLibraryStorage
         row.durationSeconds = track.durationSeconds;
         row.year = track.year;
         row.trackNumber = track.trackNumber;
+        row.discNumber = track.discNumber;
         row.rating = track.rating;
         row.size = track.size;
         rows.push_back(std::move(row));

@@ -23,7 +23,6 @@ using PlaylistBridge::BuildTrackFromFileInfo;
 using PlaylistBridge::ExtractSubsonicSongId;
 using PlaylistBridge::GetFileInfoString;
 using PlaylistBridge::GetPlaylistItemString;
-using PlaylistBridge::TrackDisplayText;
 
 namespace {
 
@@ -49,12 +48,6 @@ const wchar_t* PlaybackModeName(PlaybackMode mode) {
     return L"Unknown";
 }
 
-bool IsLikelyRawUri(const std::wstring& value) {
-    return value.find(L"://") != std::wstring::npos ||
-        value.find(L":\\\\") != std::wstring::npos ||
-        value.find(L"/rest/stream") != std::wstring::npos;
-}
-
 HRESULT CreateMenuItem(IAIMPCore* core, IAIMPMenuItem* parent, IAIMPActionEvent* action, const std::wstring& id, const std::wstring& caption) {
     IAIMPMenuItem* item = nullptr;
     HRESULT hr = core->CreateObject(IID_IAIMPMenuItem, reinterpret_cast<void**>(&item));
@@ -68,32 +61,6 @@ HRESULT CreateMenuItem(IAIMPCore* core, IAIMPMenuItem* parent, IAIMPActionEvent*
     SetObjectProperty(item, AIMP_MENUITEM_PROPID_EVENT, action);
     hr = core->RegisterExtension(IID_IAIMPServiceMenuManager, item);
     item->Release();
-    return hr;
-}
-
-HRESULT SetFileInfoString(IAIMPCore* core, IAIMPFileInfo* info, int propId, const std::wstring& value) {
-    if (value.empty()) {
-        return S_OK;
-    }
-    IAIMPString* str = MakeAimpString(core, value);
-    if (!str) {
-        return E_FAIL;
-    }
-    const HRESULT hr = info->SetValueAsObject(propId, str);
-    str->Release();
-    return hr;
-}
-
-HRESULT SetPlaylistItemString(IAIMPCore* core, IAIMPPlaylistItem* item, int propId, const std::wstring& value) {
-    if (value.empty()) {
-        return S_OK;
-    }
-    IAIMPString* str = MakeAimpString(core, value);
-    if (!str) {
-        return E_FAIL;
-    }
-    const HRESULT hr = item->SetValueAsObject(propId, str);
-    str->Release();
     return hr;
 }
 
@@ -1459,45 +1426,28 @@ bool AimpSubsonicPlugin::RepairPlaylistItemMetadata(IAIMPPlaylistItem* item, boo
         return false;
     }
 
-    const std::wstring itemFileName = GetPlaylistItemString(item, AIMP_PLAYLISTITEM_PROPID_FILENAME);
-    const std::wstring displayText = GetPlaylistItemString(item, AIMP_PLAYLISTITEM_PROPID_DISPLAYTEXT);
-
-    std::wstring songId = ExtractSubsonicSongId(itemFileName);
-    std::wstring currentTitle;
-    IAIMPFileInfo* currentInfo = nullptr;
-    if (SUCCEEDED(item->GetValueAsObject(AIMP_PLAYLISTITEM_PROPID_FILEINFO, IID_IAIMPFileInfo, reinterpret_cast<void**>(&currentInfo))) && currentInfo) {
-        if (songId.empty()) {
-            songId = ExtractSubsonicSongId(currentInfo);
-        }
-        currentTitle = GetFileInfoString(currentInfo, AIMP_FILEINFO_PROPID_TITLE);
-        currentInfo->Release();
-    }
-    if (songId.empty()) {
-        return false;
-    }
-
-    const bool needsDisplayRepair = displayText.empty() || IsLikelyRawUri(displayText);
-    const bool needsFileInfoRepair = currentTitle.empty() || IsLikelyRawUri(currentTitle);
-    if (!needsDisplayRepair && !needsFileInfoRepair) {
-        return false;
-    }
-
-    std::optional<TrackInfo> track = repository_->FindTrackMetadata(songId);
-    if (!track && allowNetwork) {
-        track = repository_->GetSong(songId);
-    }
-    if (!track) {
-        return false;
-    }
-
     IAIMPFileInfo* info = nullptr;
-    if (SUCCEEDED(core_.get()->CreateObject(IID_IAIMPFileInfo, reinterpret_cast<void**>(&info))) && info) {
-        SetTrackInfo(info, *track, PlaybackMode::DirectUrl);
-        item->SetValueAsObject(AIMP_PLAYLISTITEM_PROPID_FILEINFO, info);
-        info->Release();
+    if (FAILED(item->GetValueAsObject(AIMP_PLAYLISTITEM_PROPID_FILEINFO, IID_IAIMPFileInfo,
+        reinterpret_cast<void**>(&info))) || !info) {
+        return false;
     }
-    SetPlaylistItemString(core_.get(), item, AIMP_PLAYLISTITEM_PROPID_DISPLAYTEXT, TrackDisplayText(*track));
-    return true;
+
+    auto songId = ExtractSubsonicSongId(GetPlaylistItemString(item, AIMP_PLAYLISTITEM_PROPID_FILENAME));
+    if (songId.empty()) {
+        songId = ExtractSubsonicSongId(info);
+    }
+    bool changed = false;
+    if (!songId.empty()) {
+        auto track = repository_->FindTrackMetadata(songId);
+        if (!track && allowNetwork) {
+            track = repository_->GetSong(songId);
+        }
+        if (track) {
+            changed = PlaylistBridge::FillMissingTags(core_.get(), info, *track);
+        }
+    }
+    info->Release();
+    return changed;
 }
 
 void AimpSubsonicPlugin::HandleStreamStarted() {
@@ -1633,46 +1583,12 @@ HRESULT AimpSubsonicPlugin::AddTracksToPlaylist(IAIMPPlaylist* playlist, const s
         return E_FAIL;
     }
 
-    const int startIndex = playlist->GetItemCount();
     hr = playlist->AddList(list, AIMP_PLAYLIST_ADD_FLAGS_NOCHECKFORMAT | AIMP_PLAYLIST_ADD_FLAGS_FILEINFO, -1);
     LogInfo(L"Playlist AddList completed. Items=" + std::to_wstring(list->GetCount()) +
         L", HRESULT=" + std::to_wstring(static_cast<long>(hr)));
     list->Release();
 
-    if (SUCCEEDED(hr)) {
-        const HRESULT metadataHr = ApplyPlaylistItemMetadata(playlist, startIndex, tracks, mode);
-        if (FAILED(metadataHr)) {
-            LogInfo(L"ApplyPlaylistItemMetadata failed. HRESULT=" + std::to_wstring(static_cast<long>(metadataHr)));
-        }
-    }
     return hr;
-}
-
-HRESULT AimpSubsonicPlugin::ApplyPlaylistItemMetadata(IAIMPPlaylist* playlist, int startIndex, const std::vector<TrackInfo>& tracks, PlaybackMode mode) {
-    if (!playlist) {
-        return E_POINTER;
-    }
-    HRESULT result = S_OK;
-    for (size_t i = 0; i < tracks.size(); ++i) {
-        IAIMPPlaylistItem* item = nullptr;
-        const int itemIndex = startIndex + static_cast<int>(i);
-        HRESULT hr = playlist->GetItem(itemIndex, IID_IAIMPPlaylistItem, reinterpret_cast<void**>(&item));
-        if (FAILED(hr) || !item) {
-            result = hr;
-            continue;
-        }
-
-        IAIMPFileInfo* info = nullptr;
-        if (SUCCEEDED(core_.get()->CreateObject(IID_IAIMPFileInfo, reinterpret_cast<void**>(&info)))) {
-            SetTrackInfo(info, tracks[i], mode);
-            item->SetValueAsObject(AIMP_PLAYLISTITEM_PROPID_FILEINFO, info);
-            info->Release();
-        }
-        SetPlaylistItemString(core_.get(), item, AIMP_PLAYLISTITEM_PROPID_DISPLAYTEXT, TrackDisplayText(tracks[i]));
-        item->ReloadInfo();
-        item->Release();
-    }
-    return result;
 }
 
 HRESULT AimpSubsonicPlugin::SetTrackInfo(IAIMPFileInfo* info, const TrackInfo& track, PlaybackMode mode) {
@@ -1684,29 +1600,7 @@ HRESULT AimpSubsonicPlugin::SetTrackInfo(IAIMPFileInfo* info, const TrackInfo& t
     LogInfo(L"SetTrackInfo. Mode=" + std::wstring(PlaybackModeName(mode)) +
         L", Id=" + track.id +
         L", URI=" + RedactSensitiveUrl(uri));
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_FILENAME, uri);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_URL, streamUri.empty() ? uri : streamUri);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_TITLE, track.title);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_ARTIST, track.artist);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_ALBUM, track.album);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_ALBUMARTIST, track.albumArtist);
-    SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_GENRE, track.genre);
-    if (track.year > 0) {
-        SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_DATE, std::to_wstring(track.year));
-    }
-    if (track.trackNumber > 0) {
-        SetFileInfoString(core_.get(), info, AIMP_FILEINFO_PROPID_TRACKNUMBER, std::to_wstring(track.trackNumber));
-    }
-    if (track.rating > 0) {
-        info->SetValueAsInt32(AIMP_FILEINFO_PROPID_RATING, track.rating);
-    }
-    if (track.durationSeconds > 0) {
-        info->SetValueAsFloat(AIMP_FILEINFO_PROPID_DURATION, static_cast<double>(track.durationSeconds));
-    }
-    if (track.size > 0) {
-        info->SetValueAsInt64(AIMP_FILEINFO_PROPID_FILESIZE, track.size);
-    }
-    return S_OK;
+    return PlaylistBridge::SetFileInfo(core_.get(), info, uri, track);
 }
 
 std::vector<TrackInfo> AimpSubsonicPlugin::CollectSubsonicTracks(IAIMPPlaylist* playlist, bool selectedOnly) {

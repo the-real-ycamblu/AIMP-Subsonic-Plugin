@@ -72,6 +72,8 @@ void TestSingleSongWithNestedOpenSubsonicFields() {
         Expect(track.id == L"s1", "song id read from the top level, not a nested object");
         Expect(track.title == L"Tarkan Song", "song title parsed");
         Expect(track.artist == L"Tarkan", "song artist read from the legacy string field");
+        Expect(track.albumArtist == L"Tarkan", "OpenSubsonic album artist parsed before playback");
+        Expect(track.trackNumber == 5 && track.discNumber == 1, "track and disc numbers parsed");
         Expect(track.artistId == L"a9", "song artistId parsed");
         Expect(track.albumId == L"al1", "song albumId parsed");
         Expect(track.year == 2001, "song year parsed");
@@ -79,6 +81,31 @@ void TestSingleSongWithNestedOpenSubsonicFields() {
         Expect(track.suffix == L"flac", "song suffix parsed");
         Expect(track.rating == 4, "song userRating parsed");
         Expect(track.starred, "song starred timestamp detected");
+    }
+}
+
+void TestCompilationCredits() {
+    const auto albumTracks = ParseAlbumTracks(R"({"subsonic-response":{"album":{
+        "id":"al1","artist":"Various Artists","song":[
+            {"id":"s1","artist":"Guest","track":10},
+            {"id":"s2","albumArtist":"Explicit credit","track":2}]}}})");
+    Expect(albumTracks.size() == 2 && albumTracks[0].albumArtist == L"Various Artists" &&
+        albumTracks[0].artist == L"Guest" && albumTracks[0].trackNumber == 10 &&
+        albumTracks[1].albumArtist == L"Explicit credit" && albumTracks[1].trackNumber == 2,
+        "classic getAlbum supplies the album credit only on tracks missing it");
+    const auto tracks = ParseTrackArray(R"({"song":[
+        {"id":"1","artist":"Guest","displayAlbumArtist":"A feat. B",
+         "albumArtists":[{"name":"A"},{"name":"B"}],"track":10},
+        {"id":"2","artist":"Solo","displayAlbumArtist":"",
+         "albumArtists":[{"name":"A"},{},{"name":"B"}],"track":2},
+        {"id":"3","albumArtist":"Cached credit"},
+        {"id":"4","artist":"Guest only"}]})", "song");
+    Expect(tracks.size() == 4, "all compilation tracks parsed");
+    if (tracks.size() == 4) {
+        Expect(tracks[0].albumArtist == L"A feat. B", "preserve formatted album credit");
+        Expect(tracks[1].albumArtist == L"A; B", "use named album artists in server order");
+        Expect(tracks[2].albumArtist == L"Cached credit", "older cache credit preserved");
+        Expect(tracks[3].albumArtist.empty(), "never infer album artist from a song performer");
     }
 }
 
@@ -193,6 +220,7 @@ void TestStatusLookupStaysDeep() {
 int main() {
     TestArtistsAcrossIndexGroups();
     TestSingleSongWithNestedOpenSubsonicFields();
+    TestCompilationCredits();
     TestAlbumListWithNestedReleaseDates();
     TestArtistAlbums();
     TestStarred2();

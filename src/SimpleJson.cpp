@@ -398,13 +398,36 @@ std::vector<std::string> ExtractObjectsForKey(const std::string& json, const std
     return objects;
 }
 
+std::wstring ReadAlbumArtist(const std::string& object) {
+    for (const auto key : {"displayAlbumArtist", "albumArtist"}) {
+        const auto value = GetStringField(object, key);
+        if (value && !value->empty()) {
+            return Utf8ToWideString(*value);
+        }
+    }
+    const auto pos = FindTopLevelKeyValue(object, "albumArtists");
+    std::wstring credit;
+    if (pos && *pos < object.size() && object[*pos] == '[') {
+        std::vector<std::string> artists;
+        CollectObjectsFromArray(object, *pos, artists);
+        for (const auto& artist : artists) {
+            const auto name = GetStringField(artist, "name");
+            if (name && !name->empty()) {
+                if (!credit.empty()) credit += L"; ";
+                credit += Utf8ToWideString(*name);
+            }
+        }
+    }
+    return credit;
+}
+
 TrackInfo ParseTrackObject(const std::string& object) {
     TrackInfo track;
     track.id = Utf8ToWideString(GetStringField(object, "id").value_or(""));
     track.title = Utf8ToWideString(GetStringField(object, "title").value_or(""));
     track.artist = Utf8ToWideString(GetStringField(object, "artist").value_or(""));
     track.album = Utf8ToWideString(GetStringField(object, "album").value_or(""));
-    track.albumArtist = Utf8ToWideString(GetStringField(object, "albumArtist").value_or(""));
+    track.albumArtist = ReadAlbumArtist(object);
     track.artistId = Utf8ToWideString(GetStringField(object, "artistId").value_or(""));
     track.albumId = Utf8ToWideString(GetStringField(object, "albumId").value_or(""));
     track.coverArt = Utf8ToWideString(GetStringField(object, "coverArt").value_or(""));
@@ -493,6 +516,21 @@ std::vector<TrackInfo> ParseTrackArray(const std::string& json, const std::strin
 
 std::vector<TrackInfo> ParseRandomSongs(const std::string& json) {
     return ParseTrackArray(json, "song");
+}
+
+std::vector<TrackInfo> ParseAlbumTracks(const std::string& json) {
+    auto tracks = ParseTrackArray(json, "song");
+    const auto pos = FindKeyValue(json, "album");
+    const auto album = pos ? ExtractObject(json, *pos) : std::nullopt;
+    if (album) {
+        auto credit = GetStringField(*album, "displayArtist").value_or("");
+        if (credit.empty()) credit = GetStringField(*album, "artist").value_or("");
+        const auto albumArtist = Utf8ToWideString(credit);
+        for (auto& track : tracks) {
+            if (track.albumArtist.empty()) track.albumArtist = albumArtist;
+        }
+    }
+    return tracks;
 }
 
 std::vector<PlaylistInfo> ParsePlaylists(const std::string& json) {

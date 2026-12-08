@@ -63,6 +63,7 @@ std::optional<bool> JsonGetBool(const std::string& objectText, const std::string
 std::vector<std::string> JsonGetStringArray(const std::string& objectText, const std::string& key);
 std::vector<TrackInfo> ParseRandomSongs(const std::string& json);
 std::vector<TrackInfo> ParseTrackArray(const std::string& json, const std::string& key);
+std::vector<TrackInfo> ParseAlbumTracks(const std::string& json);
 std::vector<PlaylistInfo> ParsePlaylists(const std::string& json);
 std::vector<PlaylistInfo> ParsePlaylistsForKey(const std::string& json, const std::string& key);
 std::vector<ArtistInfo> ParseArtists(const std::string& json);

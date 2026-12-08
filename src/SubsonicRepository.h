@@ -101,7 +101,7 @@ private:
         const std::unordered_set<std::wstring>& observedAlbumIds,
         const std::unordered_set<std::wstring>& observedArtistIds) const;
     void RememberArtistAlbums(const std::wstring& artistId, const std::vector<AlbumInfo>& albums) const;
-    bool RememberTrackLocked(const TrackInfo& track) const;
+    bool RememberTrackLocked(TrackInfo track) const;
     bool RememberPlaylistLocked(const PlaylistInfo& playlist) const;
     bool RememberArtistLocked(const ArtistInfo& artist) const;
     bool RememberAlbumLocked(const AlbumInfo& album) const;

@@ -100,7 +100,6 @@ private:
     std::wstring CurrentPlaybackSongId(double* durationSeconds, double* positionSeconds);
     HRESULT AddTracksToPlaylist(const std::vector<TrackInfo>& tracks, PlaybackMode mode);
     HRESULT AddTracksToPlaylist(IAIMPPlaylist* playlist, const std::vector<TrackInfo>& tracks, PlaybackMode mode);
-    HRESULT ApplyPlaylistItemMetadata(IAIMPPlaylist* playlist, int startIndex, const std::vector<TrackInfo>& tracks, PlaybackMode mode);
     HRESULT SetTrackInfo(IAIMPFileInfo* info, const TrackInfo& track, PlaybackMode mode);
     std::vector<TrackInfo> CollectSubsonicTracks(IAIMPPlaylist* playlist, bool selectedOnly = false);
     std::vector<TrackInfo> CollectActivePlaylistTracks(bool selectedOnly);

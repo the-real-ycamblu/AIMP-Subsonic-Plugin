@@ -19,8 +19,6 @@ public:
     void SetRepository(SubsonicRepository* repository);
 
 private:
-    HRESULT FillFileInfo(const std::wstring& uri, const TrackInfo& track, IAIMPFileInfo* info) const;
-
     AimpCoreRef core_;
     SubsonicRepository* repository_{nullptr};
 };
